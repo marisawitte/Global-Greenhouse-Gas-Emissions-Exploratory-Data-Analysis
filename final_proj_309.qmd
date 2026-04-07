@@ -1,0 +1,260 @@
+---
+title: "Global Greenhouse Gas Emissions Data Analysis"
+subtitle: "DATA309 Final Project"
+author: "Marisa Witte"
+date: "today"
+
+format:
+  html:
+    theme: yeti
+    toc: true
+    toc-title: "Contents"
+    code-overflow: wrap
+    code-fold: true
+    code-folding: show
+
+execute:
+  warning: false
+  message: false
+
+editor: visual
+---
+
+## Introduction & Data
+
+#### What are Greenhouse Gases?
+
+Greenhouse gases (GHGs) are a category of gases that absorb heat energy emitted from the planet's surface and they remain in Earth's atmosphere for a long time (from decades to centuries). Though they make up only a small portion of the atmosphere (less than 1% of all air molecules), GHGs absorb a significant amount of heat energy and re-radiate some of it back toward the surface. [climate.gov](https://www.climate.gov/ghg/what-are-greenhouse-gases-and-why-do-they-matter)
+
+#### My Dataset
+
+The dataset I selected looks at the greenhouse gas emissions (in kilotons or kt) for 43 distinct countries across the world between the years 1990 and 2014. The greenhouse gas emissions data is divided into 8 separate categories for emission types: carbon dioxide, hydroflurorocarbons, methane, nitrogen trifluoride, nitrous oxide, perfluorocarbons, sulfur hexafluoride, and fluorocarbon mix.
+
+The purpose of this data analysis project is to answer the following research question: How have global greenhouse gas emissions changed overall and by region from 1999–2014, and how has the composition of emission types (by chemical category) shifted over time?
+
+This dataset is from Kaggle and can be accessed by clicking the following link: [Global Greenhouse Gas Emissions Data](https://www.kaggle.com/datasets/unitednations/international-greenhouse-gas-emissions?resource=download)
+
+#### Importing Dataset & Loading Libraries
+
+```{r}
+library(tidyverse)
+library(ggplot2)
+library(gganimate)
+library(scales)
+library(viridis)
+library(bslib)
+library(readr)
+# install.packages("gt") for table
+library(gt)
+```
+
+```{r}
+ggedata <- read_csv("C:/Users/mwitte/Desktop/data_309/mini_project_3/greenhouse_gas_inventory_data_data.csv")
+```
+
+#### Data Cleansing & Recoding
+
+```{r}
+ggedata <- ggedata |>
+  mutate(category = recode(category,
+     "carbon_dioxide_co2_emissions_without_land_use_land_use_change_and_forestry_lulucf_in_kilotonne_co2_equivalent" = "carbon_dioxide",
+     "greenhouse_gas_ghgs_emissions_including_indirect_co2_without_lulucf_in_kilotonne_co2_equivalent" = "ghgs_1",
+     "greenhouse_gas_ghgs_emissions_without_land_use_land_use_change_and_forestry_lulucf_in_kilotonne_co2_equivalent" = "ghgs_2",
+     "hydrofluorocarbons_hfcs_emissions_in_kilotonne_co2_equivalent" = "hydrofluorocarbons",
+     "methane_ch4_emissions_without_land_use_land_use_change_and_forestry_lulucf_in_kilotonne_co2_equivalent" = "methane",
+     "nitrogen_trifluoride_nf3_emissions_in_kilotonne_co2_equivalent" = "nitrogen_trifluoride",
+     "nitrous_oxide_n2o_emissions_without_land_use_land_use_change_and_forestry_lulucf_in_kilotonne_co2_equivalent" = "nitrous_oxide",
+     "perfluorocarbons_pfcs_emissions_in_kilotonne_co2_equivalent" = "perfluorocarbons",
+     "sulphur_hexafluoride_sf6_emissions_in_kilotonne_co2_equivalent" = "sulfur_hexafluoride",
+     "unspecified_mix_of_hydrofluorocarbons_hfcs_and_perfluorocarbons_pfcs_emissions_in_kilotonne_co2_equivalent" = "fluorocarbon_mix"
+  )) |> filter(!category %in% c("ghgs_1", "ghgs_2"))
+```
+
+## Visualizations
+
+### Table of Emissions by Country in 2014
+
+In this table, I took data from the most recent year in the data set (2014) to get a gauge of what the top ten greenhouse-gas emitting countries were for that year. I included the overall emissions value (kt), as well as the highest-grossing individual emissions category and its corresponding emissions value (kt).
+
+```{r}
+
+summary_table <- ggedata |>
+  filter(year == 2014) |>                         
+  group_by(country_or_area) |>
+  summarize(
+    total_emissions = sum(value, na.rm = TRUE),
+    max_value = max(value, na.rm = TRUE),
+    max_category = category[which.max(value)], # category of max emission
+  ) |>
+  arrange(desc(total_emissions)) |>
+  slice_head(n = 10)
+
+
+summary_table |>
+  gt() |>
+  tab_header(
+    title = "Top 10 Greenhouse Gas–Emitting Countries",
+    subtitle = "Total Emissions and Highest Emission Category (2014)"
+  ) |>
+  fmt_number(
+    columns = c(total_emissions, max_value),
+    decimals = 0
+  ) |>
+  cols_label(
+    country_or_area = "Country",
+    total_emissions = "Total Emissions (kt)",
+    max_value = "Maximum Emissions (kt)",
+    max_category = "Largest Emission Category"
+  )
+
+```
+
+This reflects the top ten greenhouse gas-emitting countries for the year 2014, with the United States of America being the highest-emitting country. Of all the emission categories, this table establishes that carbon dioxide (CO2) is the highest-grossing emission category out of all the countries in the table.
+
+### Pie Chart of Top Emissions Categories Over Time
+
+The table above makes it clear that carbon dioxide is a dominant emissions category in 2014, so I created a pie chart to see how dominant it is compared to other categories. I also faceted the graph by the time periods 1990-1994, 1995-1999, 2000-2004, 2005-2009, and 2010-2014 to see how the emissions category share might change over time.
+
+#### Data Preperation
+
+```{r}
+
+# Prepare data for pie charts
+pie_data <- ggedata |>
+  filter(!is.na(value)) |>
+  mutate(
+    period = cut(
+      year,
+      breaks = c(1989, 1994, 1999, 2004, 2009, 2014),
+      labels = c("1990–94", "1995–99", "2000–04", "2005–09", "2010–14"),
+      include.lowest = TRUE
+    )
+  ) |>
+  group_by(period, category) |>
+  summarize(
+    total_emissions = sum(value, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  group_by(period) |>
+  mutate(
+    percent = total_emissions / sum(total_emissions)
+  )
+
+```
+
+#### Pie Chart Code
+
+```{r}
+
+pie_chart <- pie_data |>
+  ggplot(aes(x = " ", y = percent, fill = category)) +
+  geom_col(width = 1, color = "white") +
+  coord_polar(theta = "y") +     # turns bars into pie chart
+  facet_wrap(~ period) +
+  scale_y_continuous(labels = percent_format()) + 
+  labs(
+    title = "Share of Greenhouse Gas Emissions by Category Over Time",
+    fill = "Emission Category"
+  ) +               
+  theme(
+    strip.text = element_text(size = 12, face = "bold"),
+    legend.position = "bottom"
+  )
+
+pie_chart
+
+```
+
+From this faceted pie chart, we can see that the emission category spread has remained very similar across time periods, with carbon dioxide being the primary emissions category. From the charts, it is evident that carbon dioxide has made up around 75% or more of all emissions across the years. Additionally, methane (CH4) and nitrous oxide (N2O) are also contributors that have typically made up around 15-20% of all emissions.
+
+### Line Plot of Carbon Dioxide (CO2) Emissions From Top 5 Countries
+
+Since the table established that carbon dioxide is the highest emissions category for the top ten countries in 2014, I decided to track the trends in carbon dioxide emissions for the top five countries shown in the table, this time over the course of the entire data set, which includes data from 1990-2014.
+
+```{r}
+
+top5_countries <- ggedata |>
+  filter(category == "carbon_dioxide") |>
+  group_by(country_or_area) |>
+  summarise(total = sum(value))|>
+  arrange(desc(total)) |>
+  slice_head(n = 5)
+
+
+plot_trends <- ggedata |>
+  filter(category == "carbon_dioxide", country_or_area %in% top5_countries$country_or_area) |>
+  
+  ggplot(aes(x = year, y = value, color = country_or_area)) +
+  geom_line(linewidth = 1) +
+  scale_y_continuous(labels = scales::comma) +   
+  labs(title = "CO2 Emissions Over Time for the Top 5 Countries",
+       x = "Year", y = "Emissions (kilotons)", color = "Country") +
+  theme_minimal(base_size = 12) +
+  transition_reveal(year)
+
+plot_trends
+
+```
+
+This animated line plot of carbon dioxide emissions over time for the top five countries reflects a few different trends. The United States of America has seen a steady increase in emissions over time, while the European Union has remained mostly steady. However, emissions for both regions began decreasing as of the late 2000s. Additionally, the Russian Federation's emissions decreased in the first few years, and has since remained relatively steady. Lastly, Japan and Germany have seen roughly steady emissions over the course of time.
+
+### Emissions Heat Map for Hydrofluorocarbons
+
+Looking at the pie chart from earlier, there was one category that was steadily increasing over time: hydrofluorocarbons (HFCs). For this last graph, I created a heat map using the ggplot extension, geom_tile() to track hydrofluorocarbon emissions over time for the same top-5 greenhouse gas emitting countries.
+
+```{r}
+
+# create a heatmap function where the output is the graph
+emissions_heatmap <- function(data, category_name, country_list) {
+  
+
+  heatmap_data <- ggedata |>
+    filter(
+      category == category_name,
+      country_or_area %in% country_list
+    ) |>
+    group_by(country_or_area, year) |>
+    summarize(
+      total_emissions = sum(value, na.rm = TRUE),
+      .groups = "drop"
+    )
+  
+
+  ggplot(heatmap_data, aes(x = year, y = country_or_area, fill = total_emissions)) +
+    geom_tile(color = "white", linewidth = 0.2) +
+    scale_fill_viridis_c(
+      name = "Emissions\n(kilotons)", # \n = new line
+      labels = scales::comma
+    ) +                           
+    labs(
+      title = "Heat Map of Emissions Over Time",
+      subtitle = paste("Category:", category_name),
+      x = "Year",
+      y = "Country"
+    ) + 
+    theme(
+      panel.grid = element_blank()
+    )
+}
+
+#------------------------------------------------------------------------------
+
+emissions_heatmap(
+  heatmap_data,
+  category_name = "hydrofluorocarbons",
+  country_list = top5_countries$country_or_area
+)
+
+```
+
+From this heat map, we can see that both the United States of America and the European Union's respective HFC emissions have greatly increased over time. On the other hand, the Russian Federation, Japan, and Germany's respective HFC emissions have remained low and mostly steady.
+
+## Conclusion
+
+This data analysis of global greenhouse gas emissions provides a deeper understanding of the highest-emitting regions and categories, as well as how emission trends have changed over time.
+
+We can conclude that the United States of America and the European Union are the two dominant emissions contributors globally. Both regions are not only contributors in common emissions categories like carbon dioxide, but they are also sparking increases in smaller emission categories like hydrofluorocarbons.
+
+Additionally, regions such as the Russian Federation, Japan, and Germany are also responsible for high greenhouse gas emissions, both in recent years (like 2014) and over the course of time measured in this data set.
+
+For further exploration, it would be interesting to see the different emissions category shares for the regions, seeing which regions are the biggest producers in each category. It would also be a good idea to map individual emissions of each category for the top regions (like the USA and EU) to see what the trends have been in terms of each category.
